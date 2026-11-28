@@ -1,13 +1,11 @@
 <?php
-// auth.php — простая авторизация с хэшированием пароля
-
-// Настройки базы данных (если будешь запускать локально, поменяй под себя)
+// Настройки подключения к базе данных
 $host = 'localhost';
-$dbname = 'test_auth'; // Имя базы данных
-$username = 'root';    // Твой логин MySQL
-$password = '';        // Твой пароль MySQL
+$dbname = 'test_auth';
+$username = 'root';
+$password = '';
 
-// Подключение к базе через PDO (безопасный способ)
+// Подключаемся к базе
 try {
     $pdo = new PDO("mysql:host=$host;dbname=$dbname;charset=utf8mb4", $username, $password);
     $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
@@ -16,71 +14,57 @@ try {
 }
 
 /**
- * Функция регистрации
- * Берет пароль, хэширует его (соль внутри) и сохраняет в базу.
+ * СТАНДАРТНЫЙ МЕТОД СОЗДАНИЯ СТРОКИ
+ * Это универсальная функция. Ты передаешь ей имя таблицы и массив данных,
+ * а она сама создает нужный SQL запрос и добавляет строку.
  */
-function registerUser($pdo, $login, $plainPassword) {
-    // 1. Хэшируем пароль. PASSWORD_DEFAULT сейчас использует bcrypt.
-    // Соль добавляется автоматически, вручную ничего делать не нужно.
-    $hashedPassword = password_hash($plainPassword, PASSWORD_DEFAULT);
-
-    // 2. Готовим SQL запрос (используем подготовленные выражения для защиты от SQL-инъекций)
-    $sql = "INSERT INTO users (login, password) VALUES (:login, :password)";
+function createRow($pdo, $table, $data) {
+    // Собираем названия колонок: login, password, email
+    $columns = implode(', ', array_keys($data));
+    
+    // Делаем заглушки для безопасной вставки: :login, :password, :email
+    $placeholders = ':' . implode(', :', array_keys($data));
+    
+    // Формируем итоговый SQL запрос
+    $sql = "INSERT INTO $table ($columns) VALUES ($placeholders)";
+    
+    // Готовим и выполняем
     $stmt = $pdo->prepare($sql);
-
-    // 3. Выполняем, подставляя данные
-    return $stmt->execute([
-        ':login' => $login,
-        ':password' => $hashedPassword
-    ]);
+    return $stmt->execute($data);
 }
 
 /**
- * Функция входа (авторизации)
- * Проверяет, совпадает ли введенный пароль с хэшем в базе.
+ * ФУНКЦИЯ РЕГИСТРАЦИИ
+ * Теперь она использует наш стандартный метод createRow.
+ */
+function registerUser($pdo, $login, $plainPassword, $email) {
+    // Хэшируем пароль (соль добавляется автоматически)
+    $hashedPassword = password_hash($plainPassword, PASSWORD_DEFAULT);
+
+    // Собираем данные для вставки в базу
+    $userData = [
+        'login' => $login,
+        'password' => $hashedPassword,
+        'email' => $email
+    ];
+
+    // Вызываем стандартный метод и передаем ему таблицу 'users'
+    return createRow($pdo, 'users', $userData);
+}
+
+/**
+ * ФУНКЦИЯ ВХОДА
+ * (Осталась почти без изменений)
  */
 function loginUser($pdo, $login, $plainPassword) {
-    // 1. Ищем пользователя по логину
     $sql = "SELECT id, login, password FROM users WHERE login = :login";
     $stmt = $pdo->prepare($sql);
     $stmt->execute([':login' => $login]);
     $user = $stmt->fetch(PDO::FETCH_ASSOC);
 
-    // 2. Если пользователь найден, проверяем пароль
     if ($user && password_verify($plainPassword, $user['password'])) {
-        // Пароль верный. Можно записать в сессию, что юзер вошел.
-        session_start();
-        $_SESSION['user_id'] = $user['id'];
-        $_SESSION['user_login'] = $user['login'];
         return true;
     }
-
-    // Пароль неверный или юзер не найден
     return false;
 }
-
-// ==========================================
-// ПРИМЕР ИСПОЛЬЗОВАНИЯ (можно удалить при загрузке на гитхаб, если хочешь)
-// ==========================================
-// Раскомментируй, чтобы протестировать локально:
-
-/*
-// 1. Сначала создай таблицу в базе (запусти этот SQL один раз):
-// CREATE TABLE users (
-//     id INT AUTO_INCREMENT PRIMARY KEY,
-//     login VARCHAR(50) NOT NULL UNIQUE,
-//     password VARCHAR(255) NOT NULL
-// );
-
-// 2. Регистрация:
-registerUser($pdo, 'student', 'my_secret_password');
-echo "Пользователь создан!<br>";
-
-// 3. Вход:
-if (loginUser($pdo, 'student', 'my_secret_password')) {
-    echo "Вход выполнен успешно!";
-} else {
-    echo "Неверный логин или пароль.";
-}
-*/
 ?>
